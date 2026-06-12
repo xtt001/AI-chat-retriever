@@ -1,0 +1,26 @@
+{
+  "name": "codex-chat-retriever",
+  "version": "0.1.0+codex.20260611130844",
+  "description": "Retrieve and reconstruct local VSCode OpenAI Codex chat records.",
+  "author": {
+    "name": "Xuntang"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Chat Retriever",
+    "shortDescription": "Search local VSCode Codex chat history.",
+    "longDescription": "Find past VSCode OpenAI Codex local sessions, render filtered excerpts, and build evidence-driven problem reconstruction drafts without searching Copilot or other chat records.",
+    "developerName": "Xuntang",
+    "category": "Productivity",
+    "capabilities": [
+      "Local Search",
+      "Evidence Reconstruction",
+      "Privacy Filtering"
+    ],
+    "defaultPrompt": [
+      "\u5e2e\u6211\u627e\u4e4b\u524d\u89e3\u51b3 ACT 50Hz \u95ee\u9898\u7684\u5168\u8fc7\u7a0b",
+      "\u641c\u7d22\u672c\u5730 Codex \u8bb0\u5f55\u91cc\u7684\u6295\u8d44\u89c2\u5bdf LLM \u590d\u76d8",
+      "\u5c55\u5f00\u8fd9\u4e2a Codex \u4f1a\u8bdd\u7684\u5173\u952e\u8bc1\u636e"
+    ]
+  }
+}
