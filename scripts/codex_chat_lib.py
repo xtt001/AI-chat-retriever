@@ -609,8 +609,12 @@ def build_problem_evidence_pack(
     tokens = tokenize_query(query)
     timeline: list[tuple[str, SessionDoc, EvidenceItem]] = []
     for doc in docs:
-        for event in doc.events:
-            if event_matches(event, tokens, query) or event.role in {"user", "error"}:
+        for event in relevant_timeline_events(doc, tokens, query):
+            if event.role == "user" and not event_matches(event, tokens, query):
+                continue
+            if is_low_value_context_event(event):
+                continue
+            if event_matches(event, tokens, query) or is_problem_context_event(event):
                 timeline.append((event.timestamp, doc, event))
     timeline.sort(key=lambda item: item[0])
     timeline = timeline[:18]
@@ -672,6 +676,214 @@ def build_problem_evidence_pack(
         ]
     )
     return "\n".join(lines)
+
+
+def relevant_timeline_events(
+    doc: SessionDoc,
+    tokens: Sequence[str],
+    query: str,
+    *,
+    before: int = 1,
+    after: int = 3,
+) -> list[EvidenceItem]:
+    direct_indexes = [
+        index
+        for index, event in enumerate(doc.events)
+        if event_matches(event, tokens, query) or event.role == "error"
+    ]
+    if not direct_indexes:
+        return []
+
+    selected_indexes: set[int] = set()
+    for index in direct_indexes:
+        start = max(0, index - before)
+        end = min(len(doc.events), index + after + 1)
+        selected_indexes.update(range(start, end))
+    return [doc.events[index] for index in sorted(selected_indexes)]
+
+
+def is_problem_context_event(event: EvidenceItem) -> bool:
+    if event.role == "error":
+        return True
+    return bool(
+        re.search(
+            r"(?i)(root cause|cause|fix|fixed|verify|verified|passed|failed|pytest|"
+            r"根因|原因|修复|解决|验证|通过|失败|错误|现象|检查|定位|调整)",
+            event.text,
+        )
+    )
+
+
+def is_low_value_context_event(event: EvidenceItem) -> bool:
+    text = event.text.strip().lower()
+    return text in {"network is back", "ok", "好的", "继续", "go on"}
+
+
+def build_usage_audit_report(
+    query: str,
+    *,
+    root: Path | str = DEFAULT_CODEX_ROOT,
+    selected_targets: Sequence[str] | None = None,
+    max_results: int = 8,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    cwd_filter: str | None = None,
+) -> str:
+    index, _ = load_index(root)
+    if selected_targets:
+        docs = [parse_session_file(resolve_session_target(target, root), index) for target in selected_targets]
+        results = [
+            SearchResult(
+                thread_id=doc.thread_id,
+                title=doc.title,
+                updated_at=doc.updated_at,
+                cwd=doc.cwd,
+                path=doc.path,
+                score=0,
+                snippets=[],
+                warnings=doc.warnings,
+            )
+            for doc in docs
+        ]
+    else:
+        results = search_sessions(
+            query,
+            root=root,
+            max_results=max_results,
+            from_date=from_date,
+            to_date=to_date,
+            cwd_filter=cwd_filter,
+        )
+        docs = [parse_session_file(result.path, index) for result in results]
+
+    evidence = usage_audit_evidence(docs, query)
+    lines = [
+        "## AI 使用方式优化建议",
+        "",
+        "搜索范围：仅 VSCode Codex 本地记录；不搜索 Copilot、Web ChatGPT、Obsidian 或其他聊天记录。",
+        "输出性质：只读建议；不会修改 AGENTS.md、不会创建或更新 skill 文件。",
+        f"查询：{query}",
+        "",
+        "### 候选 AGENTS.md 规则",
+    ]
+    lines.extend(format_usage_suggestions(evidence["agents"], "暂未发现足够明确的 AGENTS.md 候选。"))
+    lines.extend(["", "### 候选 skill"])
+    lines.extend(format_usage_suggestions(evidence["skills"], "暂未发现足够明确的 skill 候选。"))
+    lines.extend(["", "### 提示词习惯优化"])
+    lines.extend(format_usage_suggestions(evidence["prompt_habits"], "暂未发现明显的提示词习惯候选。"))
+    lines.extend(["", "### 暂不建议固化"])
+    lines.extend(format_usage_suggestions(evidence["defer"], "没有明显需要标记为暂缓固化的片段。"))
+    lines.extend(["", "### 证据来源"])
+    if results:
+        for result in results:
+            lines.append(
+                f"- {result.thread_id} | {result.title} | {result.updated_at or 'unknown'} | {result.path}"
+            )
+    else:
+        lines.append("- 未找到匹配会话。建议换用更宽的关键词，或加入项目目录名、反复出现的短语。")
+    lines.extend(
+        [
+            "",
+            "### 下一步",
+            "- 先人工判断哪些建议真的稳定、可迁移，再决定是否改 AGENTS.md 或新建 skill。",
+            "- 对证据不足的条目，建议用更窄关键词或指定 thread id 再跑一次。",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def usage_audit_evidence(docs: Sequence[SessionDoc], query: str) -> dict[str, list[str]]:
+    tokens = tokenize_query(query)
+    buckets: dict[str, list[str]] = {
+        "agents": [],
+        "skills": [],
+        "prompt_habits": [],
+        "defer": [],
+    }
+    seen: dict[str, set[str]] = {name: set() for name in buckets}
+
+    for doc in docs:
+        for event in doc.events:
+            if event.role != "user":
+                continue
+            lower = event.text.lower()
+            if tokens and not event_matches(event, tokens, query):
+                continue
+            for bucket in classify_usage_candidate(event.text):
+                candidate = make_usage_candidate(doc, event, tokens, query, bucket)
+                if not candidate:
+                    continue
+                if candidate not in seen[bucket]:
+                    buckets[bucket].append(candidate)
+                    seen[bucket].add(candidate)
+
+    return buckets
+
+
+def classify_usage_candidate(text: str) -> list[str]:
+    lower = text.lower()
+    if is_negative_solidification_request(lower):
+        return ["defer"]
+    if is_agents_candidate(lower):
+        return ["agents"]
+    if is_skill_candidate(lower):
+        return ["skills"]
+    if re.search(r"反复|每次|总是|经常|需要我|纠正|强调|不要|先问|澄清", lower):
+        return ["prompt_habits"]
+    return ["defer"]
+
+
+def is_negative_solidification_request(lower: str) -> bool:
+    return bool(re.search(r"不需要|不用|暂时不|先不要|没有.{0,8}需求|不是用于|意义不大", lower))
+
+
+def is_agents_candidate(lower: str) -> bool:
+    if re.search(r"背景颜色|背景色|背景图|纯白|深色|浅色", lower):
+        return False
+    if re.search(r"agents?\.md|agent markdown", lower):
+        return True
+    durable_context = re.search(r"background|背景|主线|共同认知|默认|偏好|工作习惯", lower)
+    repeated_signal = re.search(r"每次|反复|总是|经常|写进|加入|沉淀|固化|不用介绍|先理解", lower)
+    return bool(durable_context and repeated_signal)
+
+
+def is_skill_candidate(lower: str) -> bool:
+    workflow_signal = re.search(r"流程|反复做|重复|自动化|先.+再.+最后", lower)
+    skill_signal = re.search(r"\bskill\b|技能", lower)
+    solidify_signal = re.search(r"做成|创建|新建|固化|沉淀|适合|值得|反复|流程", lower)
+    return bool((skill_signal and solidify_signal) or workflow_signal)
+
+
+def make_usage_candidate(
+    doc: SessionDoc,
+    event: EvidenceItem,
+    tokens: Sequence[str],
+    query: str,
+    bucket: str,
+) -> str:
+    snippet = make_snippet(event.text, tokens, query.lower(), 180)
+    suggestion = usage_suggestion_label(bucket)
+    return (
+        f"- 建议：{suggestion}\n"
+        f"  - 证据：{doc.thread_id} | {doc.title} | {event.timestamp or doc.updated_at} | L{event.line_no}\n"
+        f"  - 片段：{snippet}"
+    )
+
+
+def usage_suggestion_label(bucket: str) -> str:
+    if bucket == "agents":
+        return "把反复出现的背景、默认偏好或协作规则整理成候选 AGENTS.md 规则。"
+    if bucket == "skills":
+        return "把反复出现、步骤稳定的工作流整理成候选 skill。"
+    if bucket == "prompt_habits":
+        return "把常见纠偏点改写成更短、更稳定的提示词习惯。"
+    return "先保留为观察项，暂不固化。"
+
+
+def format_usage_suggestions(items: Sequence[str], empty_message: str) -> list[str]:
+    if not items:
+        return [f"- {empty_message}"]
+    return list(items)
 
 
 def event_matches(event: EvidenceItem, tokens: Sequence[str], query: str) -> bool:

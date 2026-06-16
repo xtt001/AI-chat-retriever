@@ -15,6 +15,7 @@
 - A 搜索结果：按关键词找到相关会话、时间、工作目录、thread id 和证据片段。
 - B 问题全过程还原：把多个片段整理成证据驱动的问题解决过程草稿。
 - C Problem Card：只预留，不会自动生成正式 Problem Card。
+- D AI 使用方式优化建议：从过往 Codex 对话中找出可沉淀到 `AGENTS.md` 或 skill 的候选项，只给只读建议，不自动改文件。
 - 默认过滤系统提示、developer prompt、加密 reasoning、token 统计、大段工具输出。
 - 对密钥、token、password 等疑似敏感内容做 `[REDACTED_SECRET]` 脱敏。
 
@@ -88,6 +89,7 @@ codex plugin add codex-chat-retriever@personal
 python3 -m unittest tests/test_codex_chat_lib.py -v
 python3 -m compileall scripts tests
 python3 scripts/search_codex_chats.py "ACT 50Hz" --max-results 5
+python3 scripts/build_usage_audit_report.py "AGENTS skill 反复背景" --max-results 5
 ```
 
 插件校验需要 plugin-creator 的校验脚本；如果本机 Python 没有 `PyYAML`，可以在临时虚拟环境里安装校验依赖。插件运行本身只依赖 Python 标准库。

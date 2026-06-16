@@ -116,6 +116,28 @@ class CodexChatLibTest(unittest.TestCase):
                         "output": "large raw tool output ACT 50Hz should not appear",
                     },
                 },
+                {
+                    "timestamp": "2026-06-01T09:08:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "network is back",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-01T09:09:00Z",
+                    "type": "response_item",
+                    "payload": {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": "根因是推理阻塞，修复是拆分模型调用，验证结果是 pytest 通过。",
+                            }
+                        ],
+                    },
+                },
             ],
         )
         write_jsonl(
@@ -198,6 +220,106 @@ class CodexChatLibTest(unittest.TestCase):
         self.assertIn("## 已确认", pack)
         self.assertIn("## 待确认", pack)
         self.assertIn("## 下一轮检索建议", pack)
+
+    def test_problem_evidence_pack_uses_relevant_context_window(self):
+        pack = chat.build_problem_evidence_pack("ACT 50Hz", root=self.root, max_results=3)
+
+        self.assertIn("- 根因：根因是推理阻塞", pack)
+        self.assertIn("- 修复：根因是推理阻塞", pack)
+        self.assertNotIn("network is back", pack)
+
+    def test_usage_audit_suggests_agents_and_skills_without_writing_files(self):
+        write_jsonl(
+            self.root / "sessions/2026/06/04/rollout-thread-background.jsonl",
+            [
+                {
+                    "timestamp": "2026-06-04T09:00:00Z",
+                    "type": "session_meta",
+                    "payload": {
+                        "id": "thread-background",
+                        "timestamp": "2026-06-04T09:00:00Z",
+                        "cwd": "/Users/xuntang/plugins/codex-chat-retriever",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-04T09:01:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "每次都要说明我的主线是智能挖机和具身智能，帮我判断是否可以写进 AGENTS.md",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-04T09:02:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "这个流程我反复做：先检索聊天记录，再总结证据链，最后给优化建议，是否适合做成 skill",
+                    },
+                },
+            ],
+        )
+
+        report = chat.build_usage_audit_report("智能挖机 skill AGENTS", root=self.root, max_results=5)
+
+        self.assertIn("## AI 使用方式优化建议", report)
+        self.assertIn("### 候选 AGENTS.md 规则", report)
+        self.assertIn("### 候选 skill", report)
+        self.assertIn("thread-background", report)
+        self.assertIn("只读建议", report)
+        self.assertNotIn("已写入", report)
+
+    def test_usage_audit_avoids_color_background_and_negative_skill_false_positives(self):
+        write_jsonl(
+            self.root / "sessions/2026/06/05/rollout-thread-usage-false-positive.jsonl",
+            [
+                {
+                    "timestamp": "2026-06-05T09:00:00Z",
+                    "type": "session_meta",
+                    "payload": {
+                        "id": "thread-usage-false-positive",
+                        "timestamp": "2026-06-05T09:00:00Z",
+                        "cwd": "/Users/xuntang/Documents/Obsidian/PersonalKnowledgeVault",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-05T09:01:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "背景颜色纯白即可",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-05T09:02:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "这些都不是用于 vault 项目里的，目前来看 skill 我没有特别大需求意义了",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-05T09:03:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "每次都要先理解我的主线背景，再判断是否写进 AGENTS.md",
+                    },
+                },
+            ],
+        )
+
+        report = chat.build_usage_audit_report(
+            "AGENTS skill 背景",
+            root=self.root,
+            selected_targets=["thread-usage-false-positive"],
+        )
+        agents_section = report.split("### 候选 AGENTS.md 规则", 1)[1].split("### 候选 skill", 1)[0]
+        skills_section = report.split("### 候选 skill", 1)[1].split("### 提示词习惯优化", 1)[0]
+
+        self.assertNotIn("背景颜色纯白即可", agents_section)
+        self.assertNotIn("没有特别大需求意义", skills_section)
+        self.assertIn("每次都要先理解我的主线背景", agents_section)
 
 
 if __name__ == "__main__":

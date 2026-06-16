@@ -39,6 +39,12 @@ python3 scripts/render_thread_excerpt.py "<thread-id-or-jsonl-path>" --max-chars
 python3 scripts/build_problem_evidence_pack.py "<query>" --max-results 5
 ```
 
+4. If the user asks to review their Codex usage style, repeated background, repeated instructions, or whether something should become `AGENTS.md` guidance or a skill, build the D read-only usage audit report:
+
+```bash
+python3 scripts/build_usage_audit_report.py "<query>" --max-results 8
+```
+
 Use `--cwd`, `--from-date`, `--to-date`, and `--threads` when the user narrows scope.
 
 ## Output Rules
@@ -46,6 +52,7 @@ Use `--cwd`, `--from-date`, `--to-date`, and `--threads` when the user narrows s
 - A search results should stay compact: top sessions, timestamps, cwd, thread id, relevance, snippets, and suggested action.
 - B problem reconstruction is an evidence-driven draft, not a formal Problem Card.
 - C Problem Card is only reserved. Do not generate or write a formal Problem Card unless the user explicitly asks later.
+- D usage audit is a read-only suggestion report. It may recommend candidate `AGENTS.md` rules, candidate skills, prompt-habit improvements, or items that are not worth solidifying yet. Do not modify `AGENTS.md`, create skill files, or install/update plugins unless the user explicitly asks in a later step.
 - Keep raw transcript quotes short. Prefer summaries with source references.
 - Distinguish evidence from inference. Mark uncertain root causes, fixes, and verification as pending.
 - Maintain these sections during multi-turn refinement:
