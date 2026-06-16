@@ -792,6 +792,83 @@ def build_usage_audit_report(
     return "\n".join(lines)
 
 
+def build_retrieval_review_pack(
+    query: str,
+    *,
+    root: Path | str = DEFAULT_CODEX_ROOT,
+    max_results: int = 8,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    cwd_filter: str | None = None,
+) -> str:
+    results = search_sessions(
+        query,
+        root=root,
+        max_results=max_results,
+        from_date=from_date,
+        to_date=to_date,
+        cwd_filter=cwd_filter,
+    )
+    lines = [
+        "## AI 语义筛选候选包",
+        "",
+        "搜索范围：仅 VSCode Codex 本地记录；不搜索 Copilot、Web ChatGPT、Obsidian 或其他聊天记录。",
+        f"查询：{query}",
+        "",
+        "### 当前 Codex 的判断任务",
+        "- 先理解用户真正想找的是哪个问题、项目、阶段和决策链。",
+        "- 逐个阅读候选会话的标题、cwd、时间和命中片段。",
+        "- 将每个候选标为：核心相关 / 背景相关 / 可能相关 / 误召回。",
+        "- 不要直接把所有候选都合并；只把核心相关和用户确认的可能相关 thread id 用于后续重建。",
+        "- 如果证据不足，先展开候选会话，不要编造根因、修复或结论。",
+        "",
+        "### 判断标准",
+        "- 核心相关：命中用户当前问题的对象、故障/需求、工程上下文和关键约束。",
+        "- 背景相关：能解释概念或历史背景，但不是当前问题主线。",
+        "- 可能相关：片段不够，需要先展开确认。",
+        "- 误召回：只是共享词汇、文件名、普通背景词或历史测试命令。",
+        "",
+        "### 候选会话",
+    ]
+    if not results:
+        lines.append("- 未找到候选会话。建议换关键词、加 cwd、加错误信息或使用更具体的工程短语。")
+    for index, result in enumerate(results, 1):
+        lines.extend(
+            [
+                f"{index}. {result.title}",
+                f"- Thread ID：{result.thread_id}",
+                f"- 时间：{result.updated_at or '未知'}",
+                f"- 工作目录：{result.cwd or '未知'}",
+                f"- 机器相关度：{result.score}",
+                f"- 文件：{result.path}",
+                "- 命中片段：",
+            ]
+        )
+        for snippet in result.snippets:
+            lines.append(f"  - {snippet.timestamp or 'unknown'} {snippet.role} L{snippet.line_no}: {snippet.text}")
+        lines.extend(
+            [
+                "- AI 判断：待当前 Codex 标注为核心相关 / 背景相关 / 可能相关 / 误召回",
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            "### 当前 Codex 应输出",
+            "- 核心相关 thread ids：",
+            "- 背景相关 thread ids：",
+            "- 需要展开确认 thread ids：",
+            "- 排除 thread ids：",
+            "- 判断理由：每个核心相关 thread 用一句话说明为什么符合当前需求。",
+            "",
+            "### 后续命令模板",
+            f"python3 scripts/build_problem_evidence_pack.py {json.dumps(query, ensure_ascii=False)} --threads <核心相关thread-id逗号列表>",
+        ]
+    )
+    return "\n".join(lines).rstrip()
+
+
 def usage_audit_evidence(docs: Sequence[SessionDoc], query: str) -> dict[str, list[str]]:
     tokens = tokenize_query(query)
     buckets: dict[str, list[str]] = {

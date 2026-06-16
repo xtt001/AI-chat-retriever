@@ -17,6 +17,13 @@ def write_jsonl(path, rows):
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
+def append_jsonl(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
 class CodexChatLibTest(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
@@ -320,6 +327,50 @@ class CodexChatLibTest(unittest.TestCase):
         self.assertNotIn("背景颜色纯白即可", agents_section)
         self.assertNotIn("没有特别大需求意义", skills_section)
         self.assertIn("每次都要先理解我的主线背景", agents_section)
+
+    def test_retrieval_review_pack_guides_ai_thread_selection(self):
+        append_jsonl(
+            self.root / "session_index.jsonl",
+            [
+                {
+                    "id": "thread-act-50hz-paper",
+                    "thread_name": "ACT 论文和 50Hz 控制频率闲聊",
+                    "updated_at": "2026-06-06T10:30:00Z",
+                }
+            ],
+        )
+        write_jsonl(
+            self.root / "sessions/2026/06/06/rollout-thread-act-50hz-paper.jsonl",
+            [
+                {
+                    "timestamp": "2026-06-06T09:00:00Z",
+                    "type": "session_meta",
+                    "payload": {
+                        "id": "thread-act-50hz-paper",
+                        "timestamp": "2026-06-06T09:00:00Z",
+                        "cwd": "/Users/xuntang/Documents/Obsidian/PersonalKnowledgeVault",
+                    },
+                },
+                {
+                    "timestamp": "2026-06-06T09:01:00Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "user_message",
+                        "message": "讲解 ACT 论文，顺便说一下机器人控制频率 50Hz 是什么概念",
+                    },
+                },
+            ],
+        )
+
+        pack = chat.build_retrieval_review_pack("ACT 50Hz 推理延迟", root=self.root, max_results=5)
+
+        self.assertIn("## AI 语义筛选候选包", pack)
+        self.assertIn("当前 Codex 的判断任务", pack)
+        self.assertIn("核心相关 / 背景相关 / 可能相关 / 误召回", pack)
+        self.assertIn("不要直接把所有候选都合并", pack)
+        self.assertIn("thread-act-50hz", pack)
+        self.assertIn("thread-act-50hz-paper", pack)
+        self.assertIn("python3 scripts/build_problem_evidence_pack.py", pack)
 
 
 if __name__ == "__main__":

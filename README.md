@@ -16,6 +16,7 @@
 - B 问题全过程还原：把多个片段整理成证据驱动的问题解决过程草稿。
 - C Problem Card：只预留，不会自动生成正式 Problem Card。
 - D AI 使用方式优化建议：从过往 Codex 对话中找出可沉淀到 `AGENTS.md` 或 skill 的候选项，只给只读建议，不自动改文件。
+- E AI 语义筛选候选包：先给当前 Codex session 一组候选会话和判断标准，由 AI 在对话中筛出真正相关的 thread ids，再进入问题还原。
 - 默认过滤系统提示、developer prompt、加密 reasoning、token 统计、大段工具输出。
 - 对密钥、token、password 等疑似敏感内容做 `[REDACTED_SECRET]` 脱敏。
 
@@ -89,6 +90,7 @@ codex plugin add codex-chat-retriever@personal
 python3 -m unittest tests/test_codex_chat_lib.py -v
 python3 -m compileall scripts tests
 python3 scripts/search_codex_chats.py "ACT 50Hz" --max-results 5
+python3 scripts/build_retrieval_review_pack.py "ACT 50Hz" --max-results 5
 python3 scripts/build_usage_audit_report.py "AGENTS skill 反复背景" --max-results 5
 ```
 
